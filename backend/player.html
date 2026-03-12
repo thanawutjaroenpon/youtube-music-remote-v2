@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>YT Music — Player</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', -apple-system, system-ui, sans-serif;
+      background: #121212;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      text-align: center;
+      padding: 40px 24px;
+      max-width: 480px;
+      width: 100%;
+    }
+
+    /* ── Album Art ── */
+    .art-wrapper {
+      width: 300px;
+      height: 300px;
+      margin: 0 auto 32px;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 24px 80px rgba(0,0,0,0.6);
+      background: #282828;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .art-wrapper img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: none;
+    }
+
+    .art-wrapper .placeholder-icon {
+      color: #535353;
+    }
+
+    /* ── Song Info ── */
+    .song-title {
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 6px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .song-artist {
+      font-size: 15px;
+      color: #b3b3b3;
+      margin-bottom: 28px;
+    }
+
+    /* ── Status Badge ── */
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-radius: 500px;
+      background: rgba(255,255,255,0.06);
+      font-size: 13px;
+      color: #b3b3b3;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #535353;
+      transition: background 0.3s;
+    }
+
+    .dot.connected { background: #1DB954; }
+    .dot.playing { background: #1DB954; animation: pulse 1.5s ease infinite; }
+    .dot.paused { background: #f59e0b; }
+    .dot.error { background: #e53935; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+
+    /* ── Waiting State ── */
+    .waiting { margin-bottom: 20px; }
+
+    .waiting h2 {
+      font-size: 28px;
+      font-weight: 800;
+      margin: 20px 0 8px;
+      letter-spacing: -0.02em;
+    }
+
+    .waiting p {
+      color: #6a6a6a;
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    /* ── Now Playing ── */
+    #now-playing { display: none; }
+
+    /* ── Hidden YT player ── */
+    #yt-player {
+      position: fixed;
+      bottom: 0;
+      right: 0;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="yt-player"></div>
+
+  <div class="container">
+    <!-- Waiting state -->
+    <div id="waiting" class="waiting">
+      <div class="art-wrapper">
+        <svg class="placeholder-icon" width="80" height="80" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55C7.79 13 6 14.79 6 17s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+        </svg>
+      </div>
+      <h2>YT Music Player</h2>
+      <p>เปิดรีโมทบนมือถือแล้วเลือกเพลง</p>
+      <br>
+      <div class="status">
+        <div class="dot" id="ws-dot"></div>
+        <span id="ws-text">กำลังเชื่อมต่อ...</span>
+      </div>
+    </div>
+
+    <!-- Now Playing state -->
+    <div id="now-playing">
+      <div class="art-wrapper">
+        <svg class="placeholder-icon" width="80" height="80" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55C7.79 13 6 14.79 6 17s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+        </svg>
+        <img id="art" src="" alt="Album art">
+      </div>
+      <div class="song-title" id="title">—</div>
+      <div class="song-artist" id="artist">—</div>
+      <div class="status">
+        <div class="dot" id="play-dot"></div>
+        <span id="play-text">กำลังเล่น</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let player = null;
+    let ws = null;
+    let reportTimer = null;
+
+    // ── YouTube IFrame API ──
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    document.head.appendChild(tag);
+
+    window.onYouTubeIframeAPIReady = function () {
+      player = new YT.Player('yt-player', {
+        width: '1',
+        height: '1',
+        playerVars: {
+          autoplay: 0, controls: 0, disablekb: 1,
+          rel: 0, modestbranding: 1, playsinline: 1,
+        },
+        events: {
+          onReady: function () { connectWS(); },
+          onStateChange: function (e) { onState(e); },
+          onError: function () { send({ type: 'ended' }); },
+        },
+      });
+    };
+
+    function onState(e) {
+      const s = e.data;
+      if (s === YT.PlayerState.ENDED) {
+        send({ type: 'ended' });
+      }
+      updatePlayDot();
+    }
+
+    function updatePlayDot() {
+      if (!player) return;
+      const s = player.getPlayerState?.();
+      const dot = document.getElementById('play-dot');
+      const txt = document.getElementById('play-text');
+      if (!dot) return;
+
+      if (s === YT.PlayerState.PLAYING) {
+        dot.className = 'dot playing';
+        txt.textContent = 'กำลังเล่น';
+      } else if (s === YT.PlayerState.PAUSED) {
+        dot.className = 'dot paused';
+        txt.textContent = 'หยุดชั่วคราว';
+      } else if (s === YT.PlayerState.BUFFERING) {
+        dot.className = 'dot connected';
+        txt.textContent = 'กำลังโหลด...';
+      } else {
+        dot.className = 'dot';
+        txt.textContent = 'รอ...';
+      }
+    }
+
+    // ── WebSocket ──
+    function connectWS() {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      ws = new WebSocket(proto + '://' + location.host);
+
+      ws.onopen = function () {
+        document.getElementById('ws-dot').className = 'dot connected';
+        document.getElementById('ws-text').textContent = 'เชื่อมต่อแล้ว — รอเลือกเพลงจากรีโมท';
+        startReport();
+      };
+
+      ws.onmessage = function (e) {
+        try { handleMsg(JSON.parse(e.data)); } catch {}
+      };
+
+      ws.onclose = function () {
+        document.getElementById('ws-dot').className = 'dot error';
+        document.getElementById('ws-text').textContent = 'ขาดการเชื่อมต่อ — กำลังลองใหม่...';
+        stopReport();
+        setTimeout(connectWS, 2000);
+      };
+    }
+
+    function handleMsg(msg) {
+      if (!player) return;
+      switch (msg.type) {
+        case 'play':
+          player.loadVideoById(msg.videoId);
+          if (msg.song) showNowPlaying(msg.song);
+          break;
+        case 'pause':
+          player.pauseVideo();
+          break;
+        case 'resume':
+          player.playVideo();
+          break;
+        case 'seek':
+          player.seekTo(msg.time, true);
+          break;
+        case 'volume':
+          player.setVolume(msg.value);
+          break;
+      }
+    }
+
+    function showNowPlaying(song) {
+      document.getElementById('waiting').style.display = 'none';
+      document.getElementById('now-playing').style.display = 'block';
+
+      const img = document.getElementById('art');
+      if (song.thumbnail) {
+        img.src = song.thumbnail;
+        img.style.display = 'block';
+        img.parentElement.querySelector('.placeholder-icon').style.display = 'none';
+      }
+
+      document.getElementById('title').textContent = song.title || '—';
+      document.getElementById('artist').textContent = song.artist || '—';
+      document.title = (song.title || 'YT Music') + ' — Player';
+    }
+
+    // ── Report state to backend ──
+    function startReport() {
+      stopReport();
+      reportTimer = setInterval(function () {
+        if (!player || !ws || ws.readyState !== WebSocket.OPEN) return;
+        var s = player.getPlayerState ? player.getPlayerState() : -1;
+        send({
+          type: 'state',
+          isPlaying: s === YT.PlayerState.PLAYING,
+          currentTime: player.getCurrentTime ? player.getCurrentTime() : 0,
+          duration: player.getDuration ? player.getDuration() : 0,
+        });
+        updatePlayDot();
+      }, 500);
+    }
+
+    function stopReport() {
+      if (reportTimer) clearInterval(reportTimer);
+    }
+
+    function send(msg) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(msg));
+      }
+    }
+  </script>
+</body>
+</html>
