@@ -171,13 +171,23 @@
 
   <script>
     let player = null;
+    let playerReady = false;
     let ws = null;
     let reportTimer = null;
+    const pendingMessages = [];
 
     // ── YouTube IFrame API ──
     const tag = document.createElement('script');
     tag.src = 'https://www.youtube.com/iframe_api';
+    tag.onerror = function () {
+      const dot = document.getElementById('ws-dot');
+      const txt = document.getElementById('ws-text');
+      if (dot) dot.className = 'dot error';
+      if (txt) txt.textContent = 'โหลด YouTube Player ไม่สำเร็จ — ตรวจสอบอินเทอร์เน็ตแล้วรีเฟรชหน้า';
+    };
     document.head.appendChild(tag);
+
+    connectWS();
 
     window.onYouTubeIframeAPIReady = function () {
       player = new YT.Player('yt-player', {
@@ -188,7 +198,11 @@
           rel: 0, modestbranding: 1, playsinline: 1,
         },
         events: {
-          onReady: function () { connectWS(); },
+          onReady: function () {
+            playerReady = true;
+            flushPendingMessages();
+            updatePlayDot();
+          },
           onStateChange: function (e) { onState(e); },
           onError: function () { send({ type: 'ended' }); },
         },
@@ -204,7 +218,7 @@
     }
 
     function updatePlayDot() {
-      if (!player) return;
+      if (!playerReady) return;
       const s = player.getPlayerState?.();
       const dot = document.getElementById('play-dot');
       const txt = document.getElementById('play-text');
@@ -249,7 +263,10 @@
     }
 
     function handleMsg(msg) {
-      if (!player) return;
+      if (!playerReady) {
+        pendingMessages.push(msg);
+        return;
+      }
       switch (msg.type) {
         case 'play':
           player.loadVideoById(msg.videoId);
@@ -267,6 +284,12 @@
         case 'volume':
           player.setVolume(msg.value);
           break;
+      }
+    }
+
+    function flushPendingMessages() {
+      while (pendingMessages.length) {
+        handleMsg(pendingMessages.shift());
       }
     }
 

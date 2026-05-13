@@ -15,10 +15,12 @@ const app = express();
 const server = createServer(app);
 const wss = new WebSocketServer({ server });
 const PORT = Number(process.env.PORT || 3000);
+const HOST = process.env.HOST || 'localhost';
 const AUTH_PASSWORD = 'Ktnchv0901715934';
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 const validTokens = new Map(); // token -> { createdAt }
+let shuttingDown = false;
 
 app.use(cors({
   origin: true,
@@ -253,15 +255,50 @@ wss.on('connection', (ws) => {
 
 // ── Start ──
 
-server.listen(PORT, '0.0.0.0', async () => {
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error('');
+    console.error(`  Port ${PORT} is already in use.`);
+    console.error(`  Stop the old server first: lsof -nP -iTCP:${PORT} -sTCP:LISTEN`);
+    console.error(`  Then kill the shown PID: kill <PID>`);
+    console.error(`  Or run this server on another port: PORT=3001 npm run dev`);
+    console.error('');
+    process.exit(1);
+  }
+
+  console.error('Server failed to start:', err);
+  process.exit(1);
+});
+
+process.on('SIGINT', () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
+  console.log('\n  Shutting down backend...');
+  for (const client of wss.clients) {
+    client.terminate();
+  }
+  wss.close(() => {
+    server.close(() => process.exit(0));
+  });
+  setTimeout(() => process.exit(0), 1000).unref();
+});
+
+server.listen(PORT, HOST, async () => {
+  const playerUrl = `http://${HOST}:${PORT}/player`;
+  const apiUrl = `http://${HOST}:${PORT}/api`;
+
   console.log('');
   console.log('  YT Music Remote — Backend');
-  console.log(`  Player  : http://localhost:${PORT}/player`);
-  console.log(`  API     : http://0.0.0.0:${PORT}/api`);
+  console.log(`  Player  : ${playerUrl}`);
+  console.log(`  API     : ${apiUrl}`);
+  if (HOST === 'localhost' || HOST === '127.0.0.1') {
+    console.log(`  LAN     : set HOST=0.0.0.0 to allow phones on the same Wi-Fi`);
+  }
   console.log('');
 
   try {
-    await open(`http://localhost:${PORT}/player`);
+    await open(playerUrl);
     console.log('  Player page opened in default browser');
   } catch {}
 });
