@@ -176,7 +176,7 @@ npm run public
 - **อย่าใช้** `npm start` (ng serve) สำหรับ public เพราะจะยิง API ไป localhost:3000 ซึ่งจากมือถือจะผิด
 - **ใช้** `npm run public` เพื่อให้แอปยิงไปที่ `https://music-backend.mk-view.online`
 
-จากนั้นรัน cloudflared ตาม config แล้วเข้า `https://music.mk-view.online` จะเห็น login และยิง backend ถูกโดเมน
+
 
 ---
 
